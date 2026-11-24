@@ -38,8 +38,13 @@ def rows(ws):
 # ---------------------------------------------------------------- stock
 def leer_stock(path):
     ws = openpyxl.load_workbook(path, read_only=True, data_only=True).active
-    r = rows(ws); h = r[0]
-    return [dict(zip(h, x)) for x in r[1:] if x[h.index('CODIGO')]]
+    r = rows(ws)
+    # el encabezado puede estar en la fila 1 (planilla filtrada) o mas abajo (reporte completo)
+    i = next(i for i, x in enumerate(r[:15]) if 'CODIGO' in x)
+    h = r[i]; ic = h.index('CODIGO')
+    filas = [dict(zip(h, x)) for x in r[i + 1:] if x[ic]]
+    # el reporte completo trae desposte y otros: solo menudencia
+    return [f for f in filas if str(f.get('TIPO') or '').strip().upper() == 'MENUDENCIA']
 
 
 def armar_stock(prev, cajas, corte):
@@ -154,11 +159,17 @@ def armar_ventas(prev, saldos, puertos, ships_rows):
                 sh[k] = dict(venta=r['venta'], nro=r['nro'], semana=r['semana'], consignee=r['consignee'],
                              puerto=r['puerto'], items={})
             sh[k]['items'][r['c']] = sh[k]['items'].get(r['c'], 0) + float(r['kg'])
-    return ventas, list(sh.values()), faltan_semana
+    excl = set(json.loads(EXCLUIR.read_text(encoding='utf-8')).get('ships', [])) if EXCLUIR.exists() else set()
+    ships = [x for x in sh.values() if x['nro'] not in excl]
+    vistos = {x['nro'] for x in sh.values()}
+    for n in sorted(excl):
+        print(f"Shipment {n} excluido (ya cargado)" if n in vistos else f"Shipment {n} ya no viene en el archivo: se puede sacar de excluir.json")
+    return ventas, ships, faltan_semana
 
 
 DIAS = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab']
 PLAN = Path(__file__).with_name('plan_faena.json')
+EXCLUIR = Path(__file__).with_name('excluir.json')  # {"ships": ["10317-2"]}: ya cargados, sacar del mapa
 
 
 def aplicar_plan_faena(semanas, corte):
@@ -237,7 +248,8 @@ def main():
         faltan = [n for n in faltan if n not in sem]
 
     sc = corte.isocalendar()[1]
-    semanas = [dict(s) for s in prev['semanas'] if s['w'] >= sc] or prev['semanas']
+    # semanas desde la del corte, aunque cruce el fin de año (W52, W53, W1...)
+    semanas = [dict(s) for s in prev['semanas'] if (s['w'] - sc) % 53 < 26] or prev['semanas']
     semanas = aplicar_plan_faena(semanas, corte)
     data = dict(corte=corte.isoformat(), semanaCorte=sc, semanas=semanas, codigos=codigos,
                 ventas=ventas, ships=ships, partidas=partidas)
