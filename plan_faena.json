@@ -2,5 +2,7 @@
   "47": {"total": 3875, "kosher": 2500, "kosher_dia": 500,
          "dias": {"lun": 820, "mar": 820, "mie": 820, "jue": 770, "vie": 645}},
   "48": {"total": 2900, "kosher": 2000, "kosher_dia": 500,
-         "dias": {"lun": 0, "mar": 760, "mie": 760, "jue": 760, "vie": 620}}
+         "dias": {"lun": 0, "mar": 760, "mie": 760, "jue": 760, "vie": 620}},
+  "49": {"total": 3700, "kosher": 2500, "kosher_dia": 500,
+         "dias": {"lun": 600, "mar": 800, "mie": 800, "jue": 800, "vie": 700}}
 }
