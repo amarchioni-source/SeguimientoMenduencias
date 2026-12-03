@@ -59,7 +59,7 @@ def leer_stock(path):
     # el encabezado puede estar en la fila 1 (planilla filtrada) o mas abajo (reporte completo)
     i = next(i for i, x in enumerate(r[:15]) if 'CODIGO' in x)
     h = r[i]; ic = h.index('CODIGO')
-    return [dict(zip(h, x)) for x in r[i + 1:] if x[ic]]
+    return [dict(zip(h, x)) for x in r[i + 1:] if len(x) > ic and x[ic]]
 
 
 def es_menud(f):
