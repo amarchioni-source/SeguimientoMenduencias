@@ -24,8 +24,9 @@ VAR = {'menud': 'DATA_MENUD', 'hgr': 'DATA_HGR'}
 # genericos de huesos, grasa y recorte (orden = orden de la tabla)
 GEN_HGR = ['G GRASA', 'G GRASA F', 'G GRASA R',
            'G RECORTE 80 VL', 'G RECORTE 70 VL', 'G RECORTE 60 VL', 'G RECORTE 65 CL', 'G RECORTE 75 CL',
-           'G H.LUMBAR', 'G H.AGUJA', 'G H.ANGOSTO', 'G H.ANCHO', 'G H.BACK RIBS', 'G HUESO DE PECHO',
-           'G H.RODILLA', 'G H.PATA']
+           'G H.LUMBAR', 'G H.AGUJA', 'G H.COGOTE', 'G H.ANGOSTO', 'G H.ANCHO', 'G H.BACK RIBS',
+           'G SPARE RIBS 7C', 'G HUESO DE PECHO', 'G H.RODILLA', 'G H.PATA']
+# G GRASA = grasa de desposte; G GRASA F = de faena; G GRASA R. Grasa de pecho no tiene generico propio.
 PUNTUAL_HGR = {'G H.PATA'}  # solo se produce cuando entra una venta a pedido
 
 
