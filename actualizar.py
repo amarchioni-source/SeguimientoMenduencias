@@ -1,4 +1,4 @@
-"""Regenera el bloque `const DATA = {...}` de index.html a partir de:
+"""Regenera los bloques de datos de index.html (DATA_MENUD y DATA_HGR) a partir de:
   - STOCK MENUDENCIAS DD-MM.xlsx  (stock de planta, una fila por caja)
   - Ventas menudencias.xlsx       (hojas 12-Saldos por ventas, Puertos, 11-Shipments)
 
@@ -6,19 +6,35 @@ La configuracion fija (lista de codigos, peso por res, share, pools, consumo,
 puntual, faena proyectada y semana de cada venta) se toma del DATA que ya esta
 publicado en index.html, asi que se conserva de un dia al otro.
 
+Huesos, grasa y recorte (DATA_HGR): los codigos salen solos de los genericos de GEN_HGR;
+el stock se toma del archivo de stock y, si se pasa, de --stock-hgr (reporte con desposte).
+
 Uso:
-  python actualizar.py STOCK.xlsx VENTAS.xlsx [--corte AAAA-MM-DD] [--dry-run]
+  python actualizar.py STOCK.xlsx VENTAS.xlsx [--stock-hgr STOCK2.xlsx] [--corte AAAA-MM-DD] [--dry-run]
 """
 import argparse, collections, datetime as dt, json, re, sys
 from pathlib import Path
 import openpyxl
 
 HTML = Path(__file__).with_name('index.html')
-RX = re.compile(r'const DATA = (\{.*?\});\n')
+RX = {'menud': re.compile(r'const DATA_MENUD = (\{.*?\});\n'),
+      'hgr': re.compile(r'const DATA_HGR = (\{.*?\});\n')}
+VAR = {'menud': 'DATA_MENUD', 'hgr': 'DATA_HGR'}
+
+# genericos de huesos, grasa y recorte (orden = orden de la tabla)
+GEN_HGR = ['G GRASA', 'G GRASA F', 'G GRASA R',
+           'G RECORTE 80 VL', 'G RECORTE 70 VL', 'G RECORTE 60 VL', 'G RECORTE 65 CL', 'G RECORTE 75 CL',
+           'G H.LUMBAR', 'G H.AGUJA', 'G H.ANGOSTO', 'G H.ANCHO', 'G H.BACK RIBS', 'G HUESO DE PECHO',
+           'G H.RODILLA', 'G H.PATA']
+PUNTUAL_HGR = {'G H.PATA'}  # solo se produce cuando entra una venta a pedido
 
 
-def leer_data_actual(html):
-    return json.loads(RX.search(html).group(1))
+def es_hgr(gen):
+    return str(gen or '').strip() in GEN_HGR
+
+
+def leer_data_actual(html, seg):
+    return json.loads(RX[seg].search(html).group(1))
 
 
 def fecha(v):
@@ -42,9 +58,12 @@ def leer_stock(path):
     # el encabezado puede estar en la fila 1 (planilla filtrada) o mas abajo (reporte completo)
     i = next(i for i, x in enumerate(r[:15]) if 'CODIGO' in x)
     h = r[i]; ic = h.index('CODIGO')
-    filas = [dict(zip(h, x)) for x in r[i + 1:] if x[ic]]
-    # el reporte completo trae desposte y otros: solo menudencia
-    return [f for f in filas if str(f.get('TIPO') or '').strip().upper() == 'MENUDENCIA']
+    return [dict(zip(h, x)) for x in r[i + 1:] if x[ic]]
+
+
+def es_menud(f):
+    # el reporte completo trae desposte y otros: solo menudencia (la grasa va en huesos/grasa/recorte)
+    return str(f.get('TIPO') or '').strip().upper() == 'MENUDENCIA' and not es_hgr(f.get('GENERICO'))
 
 
 def armar_stock(prev, cajas, corte):
@@ -86,8 +105,8 @@ def leer_saldos(ws):
         if r[2] is not None: dest = r[2]
         if r[3] is not None and not str(r[3]).startswith('Total'): code = r[3]
         if r[4] is None: continue
-        out.append(dict(code=code, venta=str(r[4]), vend=r[5] or 0, carg=r[6] or 0,
-                        vtarto=r[7] or 0, pend=r[8] or 0))
+        out.append(dict(code=code, gen=str(gen or '').strip(), dest=dest, venta=str(r[4]), vend=r[5] or 0,
+                        carg=r[6] or 0, vtarto=r[7] or 0, pend=r[8] or 0))
     return out
 
 
@@ -108,20 +127,27 @@ def leer_ships(ws):
         if r[3]: nro = str(r[3])
         if r[7]: sem = r[7]
         if not r[4]: continue
-        out.append(dict(venta=ven, nro=nro, consignee=cons, puerto=puerto, semana=r[7] or sem, c=r[4], kg=r[8] or 0))
+        out.append(dict(venta=ven, nro=nro, consignee=cons, puerto=puerto, semana=r[7] or sem, c=r[4], kg=r[8] or 0,
+                        desc=r[5]))
     return out
 
 
-def armar_ventas(prev, saldos, puertos, ships_rows):
+def armar_ventas(prev, saldos, puertos, ships_rows, piso=None, otras_ventas=(), pedir_semana=True):
     cods = {c['c']: c for c in prev['codigos'] if c['c'] and not c.get('virtual')}
     prev_v = {v['nro']: v for v in prev['ventas']}
+    otras = {v['nro']: v for v in otras_ventas}  # semana ya conocida en el otro segmento
+    sem_ship = {}
+    for r in ships_rows:
+        if r['venta'] and re.fullmatch(r'W\d{1,2}', str(r['semana'] or '').strip()):
+            sem_ship.setdefault(r['venta'], str(r['semana']).strip())
     por_v = collections.defaultdict(list)
     for s in saldos:
         if s['code'] in cods:
             por_v[s['venta']].append(s)
     # ventas viejas con saldos residuales no se siguen: solo entran las ya publicadas
     # y las nuevas con numero >= a la venta mas baja publicada
-    piso = min(int(n) for n in prev_v if n.isdigit())
+    if piso is None:
+        piso = min(int(n) for n in prev_v if n.isdigit())
     ventas, faltan_semana = [], []
     for nro, its in sorted(por_v.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0):
         if nro not in prev_v and not (nro.isdigit() and int(nro) >= piso):
@@ -142,7 +168,8 @@ def armar_ventas(prev, saldos, puertos, ships_rows):
         cli = p.get('cliente') or pv.get('cliente')
         if cli in (None, '(en blanco)'): cli = 'A CONFIRMAR'
         v = dict(nro=nro, cliente=cli, puerto=p.get('puerto') or pv.get('puerto'),
-                 week=pv.get('week'), madre=pv.get('madre'),
+                 week=pv.get('week') or otras.get(nro, {}).get('week') or (None if pedir_semana else sem_ship.get(nro)),
+                 madre=pv.get('madre'),
                  items={k: round(x, 2) for k, x in items.items()},
                  contratado={s['code']: round(s['vend'], 2) for s in its if s['vend']},
                  cargado={s['code']: round(s['carg'], 2) for s in its if s['carg']})
@@ -161,10 +188,50 @@ def armar_ventas(prev, saldos, puertos, ships_rows):
             sh[k]['items'][r['c']] = sh[k]['items'].get(r['c'], 0) + float(r['kg'])
     excl = set(json.loads(EXCLUIR.read_text(encoding='utf-8')).get('ships', [])) if EXCLUIR.exists() else set()
     ships = [x for x in sh.values() if x['nro'] not in excl]
-    vistos = {x['nro'] for x in sh.values()}
-    for n in sorted(excl):
-        print(f"Shipment {n} excluido (ya cargado)" if n in vistos else f"Shipment {n} ya no viene en el archivo: se puede sacar de excluir.json")
-    return ventas, ships, faltan_semana
+    return ventas, ships, faltan_semana, {x['nro'] for x in sh.values()}
+
+
+def config_hgr(prev, saldos, cajas, ships_rows):
+    """Codigos de huesos/grasa/recorte: los ya configurados + los que aparecen en saldos o stock
+    con un generico de GEN_HGR. Peso por res y share quedan en 0 hasta cargar la produccion."""
+    previos = {c['c']: c for c in prev['codigos']}
+    desc, dest, gen = {}, {}, {}
+    for f in cajas:
+        c = f['CODIGO']; gen[c] = str(f['GENERICO']).strip()
+        desc.setdefault(c, f.get('DESCRIPCION')); dest.setdefault(c, f.get('Dest Mercad.'))
+    for s in saldos:
+        if es_hgr(s['gen']):
+            gen.setdefault(s['code'], s['gen']); dest.setdefault(s['code'], s['dest'])
+    for r in ships_rows:
+        if r['c'] in gen and r.get('desc'): desc.setdefault(r['c'], r['desc'])
+
+    def orden(c):
+        g = previos.get(c, {}).get('g') or gen.get(c)
+        return (GEN_HGR.index(g) if g in GEN_HGR else 99, c)
+
+    out = []
+    for c in sorted(set(previos) | set(gen), key=orden):
+        if c in previos:
+            x = dict(previos[c])
+            if c in cajas_desc(cajas): x['d'] = cajas_desc(cajas)[c]
+        else:
+            g = gen[c]; d = str(desc.get(c) or g).strip(); de = str(dest.get(c) or '').strip()
+            x = dict(c=c, g=g, d=d, dest=de, stock=0.0, cajas=0, ret=0.0, cam={}, peso=0, share=0.0, base='total')
+            if g in PUNTUAL_HGR: x['puntual'] = True
+            if de.upper() == 'CONSUMO': x['consumo'] = True
+        out.append(x)
+    return {'codigos': out, 'ventas': prev.get('ventas', [])}
+
+
+_DESC = {}
+
+
+def cajas_desc(cajas):
+    """descripcion en castellano que trae el archivo de stock (mejor que la del shipment)"""
+    k = id(cajas)
+    if k not in _DESC:
+        _DESC[k] = {f['CODIGO']: str(f['DESCRIPCION']).strip() for f in cajas if f.get('DESCRIPCION')}
+    return _DESC[k]
 
 
 DIAS = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab']
@@ -223,6 +290,8 @@ def hoja(wb, nombre):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('stock'); ap.add_argument('ventas')
+    ap.add_argument('--stock-hgr', action='append', default=[],
+                    help='archivo de stock extra para huesos, grasa y recorte (se puede repetir)')
     ap.add_argument('--corte', help='fecha de corte AAAA-MM-DD (por defecto, la del nombre del archivo de stock)')
     ap.add_argument('--semanas', help='JSON con semana por venta para ventas nuevas, ej {"10380":"W50"}')
     ap.add_argument('--dry-run', action='store_true')
@@ -230,40 +299,82 @@ def main():
     a = ap.parse_args()
 
     html = HTML.read_text(encoding='utf-8')
-    prev = leer_data_actual(html)
+    prev = leer_data_actual(html, 'menud')
+    prev_h = leer_data_actual(html, 'hgr')
     if a.corte:
         corte = dt.date.fromisoformat(a.corte)
     else:
         m = re.search(r'(\d{1,2})-(\d{1,2})', Path(a.stock).name)
         corte = dt.date(dt.date.today().year, int(m.group(2)), int(m.group(1)))
+    sc = corte.isocalendar()[1]
+    # semanas desde la del corte, aunque cruce el fin de año (W52, W53, W1...)
+    semanas = [dict(s) for s in prev['semanas'] if (s['w'] - sc) % 53 < 26] or prev['semanas']
+    semanas = aplicar_plan_faena(semanas, corte)
 
-    codigos, partidas, sin_config = armar_stock(prev, leer_stock(a.stock), corte)
+    base = leer_stock(a.stock)
+    cajas_m = [f for f in base if es_menud(f)]
+    cajas_h, vistas = [], set()
+    for f in base + [x for extra in a.stock_hgr for x in leer_stock(extra)]:
+        if es_hgr(f.get('GENERICO')):
+            k = (f.get('Codbar'), f.get('CODIGO'))
+            if f.get('Codbar') and k in vistas:  # la misma caja en dos archivos
+                continue
+            vistas.add(k); cajas_h.append(f)
+
     wb = openpyxl.load_workbook(a.ventas, read_only=True, data_only=True)
-    ventas, ships, faltan = armar_ventas(prev, leer_saldos(hoja(wb, 'Saldos por ventas')),
-                                         leer_puertos(hoja(wb, 'Puertos')), leer_ships(hoja(wb, 'Shipments')))
+    saldos = leer_saldos(hoja(wb, 'Saldos por ventas'))
+    puertos = leer_puertos(hoja(wb, 'Puertos'))
+    ships_rows = leer_ships(hoja(wb, 'Shipments'))
+
+    # ---- menudencias
+    codigos, partidas, sin_config = armar_stock(prev, cajas_m, corte)
+    ventas, ships, faltan, vistos = armar_ventas(prev, saldos, puertos, ships_rows)
     if a.semanas:
         sem = json.loads(a.semanas)
         for v in ventas:
             if v['nro'] in sem: v['week'] = sem[v['nro']]
         faltan = [n for n in faltan if n not in sem]
-
-    sc = corte.isocalendar()[1]
-    # semanas desde la del corte, aunque cruce el fin de año (W52, W53, W1...)
-    semanas = [dict(s) for s in prev['semanas'] if (s['w'] - sc) % 53 < 26] or prev['semanas']
-    semanas = aplicar_plan_faena(semanas, corte)
     data = dict(corte=corte.isoformat(), semanaCorte=sc, semanas=semanas, codigos=codigos,
                 ventas=ventas, ships=ships, partidas=partidas)
 
+    # ---- huesos, grasa y recorte
+    piso = min(int(v['nro']) for v in prev['ventas'] if v['nro'].isdigit())
+    conf_h = config_hgr(prev_h, saldos, cajas_h, ships_rows)
+    codigos_h, partidas_h, _ = armar_stock(conf_h, cajas_h, corte)
+    ventas_h, ships_h, sin_sem_h, vistos_h = armar_ventas(conf_h, saldos, puertos, ships_rows, piso=piso,
+                                                          otras_ventas=ventas, pedir_semana=False)
+    con_stock = {str(f['GENERICO']).strip() for f in cajas_h}
+    sin_stock = [g for g in GEN_HGR if g not in con_stock and g not in PUNTUAL_HGR]
+    avisos_h = []
+    if sin_stock:
+        avisos_h.append('Stock pendiente de cargar: ' + ', '.join(g[2:] for g in sin_stock))
+    if all(not c.get('peso') for c in codigos_h):
+        avisos_h.append('Producción semanal pendiente de cargar')
+    data_h = dict(corte=corte.isoformat(), semanaCorte=sc, semanas=[dict(s) for s in semanas], codigos=codigos_h,
+                  ventas=ventas_h, ships=ships_h, partidas=partidas_h, avisos=avisos_h)
+
+    excl = set(json.loads(EXCLUIR.read_text(encoding='utf-8')).get('ships', [])) if EXCLUIR.exists() else set()
+    for n in sorted(excl):
+        print(f"Shipment {n} excluido (ya cargado)" if n in vistos | vistos_h
+              else f"Shipment {n} ya no viene en el archivo: se puede sacar de excluir.json")
+
     print(f"corte {data['corte']} W{sc} | {sum(c['stock'] for c in codigos)/1000:.1f} tn, "
           f"{sum(c['cajas'] for c in codigos)} cajas | {len(ventas)} ventas, {len(ships)} shipments, {len(partidas)} partidas")
+    print(f"huesos/grasa/recorte: {len(codigos_h)} codigos, {sum(c['stock'] for c in codigos_h)/1000:.1f} tn | "
+          f"{len(ventas_h)} ventas ({len(sin_sem_h)} sin semana), {len(ships_h)} shipments")
+    for x in avisos_h:
+        print('  aviso:', x)
     if sin_config: print('Codigos en stock sin configurar (no entran):', ', '.join(sin_config))
     if faltan: print('VENTAS NUEVAS SIN SEMANA (pasar --semanas):', ', '.join(faltan))
     if a.out_json:
-        Path(a.out_json).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+        Path(a.out_json).write_text(json.dumps({'menud': data, 'hgr': data_h}, ensure_ascii=False, indent=1),
+                                    encoding='utf-8')
     if a.dry_run:
         return
-    nuevo = RX.sub(lambda m: 'const DATA = ' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';\n', html, count=1)
-    HTML.write_text(nuevo, encoding='utf-8', newline='\n')
+    for seg, d in (('menud', data), ('hgr', data_h)):
+        txt = f'const {VAR[seg]} = ' + json.dumps(d, ensure_ascii=False, separators=(',', ':')) + ';\n'
+        html = RX[seg].sub(lambda m: txt, html, count=1)
+    HTML.write_text(html, encoding='utf-8', newline='\n')
     print('index.html actualizado')
 
 
