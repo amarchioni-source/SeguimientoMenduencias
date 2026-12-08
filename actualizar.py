@@ -254,12 +254,12 @@ def aplicar_plan_faena(semanas, corte):
         if not p:
             continue
         total, sink = p['total'], p['total'] - p['kosher']
-        dias, kd = p.get('dias', {}), p.get('kosher_dia')
-        if dias and kd is not None and all(d in dias for d in DIAS[:5]):
+        dias, kd, kds = p.get('dias', {}), p.get('kosher_dia'), p.get('kosher_dias', {})
+        if dias and (kd is not None or kds) and all(d in dias for d in DIAS[:5]):
             # plan diario completo con kosher por dia: se proyecta exacto lo que falta faenar
             quedan = [d for d in DIAS if d in dias and (s['w'] != sc or DIAS.index(d) >= dia)]
             s['faena'] = sum(dias[d] for d in quedan)
-            s['sinKosher'] = sum(max(0, dias[d] - kd) for d in quedan)
+            s['sinKosher'] = sum(max(0, dias[d] - kds.get(d, kd or 0)) for d in quedan)
             if sum(dias.values()) != total:
                 print(f"OJO W{s['w']}: los dias suman {sum(dias.values())} y el total dice {total}")
             print(f"Faena W{s['w']}: {s['faena']} ({s['sinKosher']} sin kosher)")
@@ -372,7 +372,12 @@ def main():
                                     encoding='utf-8')
     if a.dry_run:
         return
-    for seg, d in (('menud', data), ('hgr', data_h)):
+    # si el stock no trae huesos/recorte (vino solo el de menudencias), la seccion HGR queda como estaba
+    segs = [('menud', data), ('hgr', data_h)]
+    if prev_h.get('corte') and len(sin_stock) > len(GEN_HGR) // 2:
+        segs = segs[:1]
+        print(f"HGR sin actualizar: el stock no trae huesos/recorte (queda el del {prev_h['corte']})")
+    for seg, d in segs:
         txt = f'const {VAR[seg]} = ' + json.dumps(d, ensure_ascii=False, separators=(',', ':')) + ';\n'
         html = RX[seg].sub(lambda m: txt, html, count=1)
     HTML.write_text(html, encoding='utf-8', newline='\n')

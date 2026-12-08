@@ -4,5 +4,8 @@
   "48": {"total": 2900, "kosher": 2000, "kosher_dia": 500,
          "dias": {"lun": 0, "mar": 760, "mie": 760, "jue": 760, "vie": 620}},
   "49": {"total": 3700, "kosher": 2500, "kosher_dia": 500,
-         "dias": {"lun": 600, "mar": 800, "mie": 800, "jue": 800, "vie": 700}}
+         "dias": {"lun": 600, "mar": 800, "mie": 800, "jue": 800, "vie": 700}},
+  "50": {"total": 2500, "kosher": 1750,
+         "dias": {"lun": 0, "mar": 500, "mie": 800, "jue": 800, "vie": 400},
+         "kosher_dias": {"lun": 0, "mar": 350, "mie": 500, "jue": 500, "vie": 400}}
 }
