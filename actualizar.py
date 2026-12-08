@@ -28,6 +28,13 @@ GEN_HGR = ['G GRASA', 'G GRASA F', 'G GRASA R',
            'G SPARE RIBS 7C', 'G HUESO DE PECHO', 'G H.RODILLA', 'G H.PATA']
 # G GRASA = grasa de desposte; G GRASA F = de faena; G GRASA R. Grasa de pecho no tiene generico propio.
 PUNTUAL_HGR = {'G H.PATA'}  # solo se produce cuando entra una venta a pedido
+# pedidos (PED. ORIG) de expo que van a consumo: salen del stock HGR y se muestran aparte al final
+PED_CONSUMO_HGR = {'8272'}
+
+
+def ped_orig(f):
+    v = f.get('PED. ORIG')
+    return str(int(v)) if isinstance(v, float) else str(v or '').strip()
 
 
 def es_hgr(gen):
@@ -330,6 +337,16 @@ def main():
                 continue
             vistas.add(k); cajas_h.append(f)
 
+    # expo asignado a consumo (ej. pedido 8272): no cuenta como stock HGR
+    exp_cons = [f for f in cajas_h if ped_orig(f) in PED_CONSUMO_HGR]
+    cajas_h = [f for f in cajas_h if ped_orig(f) not in PED_CONSUMO_HGR]
+    ec = {}
+    for f in exp_cons:
+        x = ec.setdefault(f['CODIGO'], dict(c=f['CODIGO'], d=str(f.get('DESCRIPCION') or '').strip(),
+                                            g=str(f.get('GENERICO') or '').strip(), kg=0.0, cj=0))
+        x['kg'] += f['kg'] or 0; x['cj'] += int(f['CAJAS'] or 0)
+    expo_cons = sorted(({**x, 'kg': round(x['kg'], 2)} for x in ec.values()), key=lambda x: (x['g'], x['c']))
+
     wb = openpyxl.load_workbook(a.ventas, read_only=True, data_only=True)
     saldos = leer_saldos(hoja(wb, 'Saldos por ventas'))
     puertos = leer_puertos(hoja(wb, 'Puertos'))
@@ -360,7 +377,8 @@ def main():
     if all(not c.get('peso') for c in codigos_h):
         avisos_h.append('Producción semanal pendiente de cargar')
     data_h = dict(corte=corte.isoformat(), semanaCorte=sc, semanas=[dict(s) for s in semanas], codigos=codigos_h,
-                  ventas=ventas_h, ships=ships_h, partidas=partidas_h, avisos=avisos_h)
+                  ventas=ventas_h, ships=ships_h, partidas=partidas_h, avisos=avisos_h,
+                  expoCons=expo_cons, expoConsPed=sorted(PED_CONSUMO_HGR))
 
     excl = set(json.loads(EXCLUIR.read_text(encoding='utf-8')).get('ships', [])) if EXCLUIR.exists() else set()
     for n in sorted(excl):
@@ -371,6 +389,9 @@ def main():
           f"{sum(c['cajas'] for c in codigos)} cajas | {len(ventas)} ventas, {len(ships)} shipments, {len(partidas)} partidas")
     print(f"huesos/grasa/recorte: {len(codigos_h)} codigos, {sum(c['stock'] for c in codigos_h)/1000:.1f} tn | "
           f"{len(ventas_h)} ventas ({len(sin_sem_h)} sin semana), {len(ships_h)} shipments")
+    if expo_cons:
+        print(f"  expo asignado a consumo (pedido {', '.join(sorted(PED_CONSUMO_HGR))}): "
+              f"{sum(x['kg'] for x in expo_cons)/1000:.1f} tn, {sum(x['cj'] for x in expo_cons)} cajas (fuera del stock)")
     for x in avisos_h:
         print('  aviso:', x)
     if sin_config: print('Codigos en stock sin configurar (no entran):', ', '.join(sin_config))
