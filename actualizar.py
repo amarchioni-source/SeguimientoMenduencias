@@ -310,6 +310,14 @@ def main():
     sc = corte.isocalendar()[1]
     # semanas desde la del corte, aunque cruce el fin de año (W52, W53, W1...)
     semanas = [dict(s) for s in prev['semanas'] if (s['w'] - sc) % 53 < 26] or prev['semanas']
+    # semanas que estan en plan_faena.json y todavia no figuran (ej. el año siguiente)
+    if PLAN.exists():
+        ya = {s['w'] for s in semanas}
+        for k in json.loads(PLAN.read_text(encoding='utf-8')):
+            w = int(k)
+            if w not in ya and (w - sc) % 53 < 26:
+                semanas.append({'faena': 0, 'sinKosher': 0, 'w': w})
+        semanas.sort(key=lambda s: (s['w'] - sc) % 53)
     semanas = aplicar_plan_faena(semanas, corte)
 
     base = leer_stock(a.stock)
