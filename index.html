@@ -473,7 +473,7 @@ const norm = s => (s||'').toString().toLowerCase().normalize('NFD').replace(/[\u
 const el  = (h)=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstChild;};
 
 /* ============ MOTOR ============ */
-const S = {tab:'proy', gen:'', q:'', venta:null, colapso:{}, orden:'gen', soloVta:false, form:null, qc:'', gc:'', expCom:null, qvp:'', qvv:'', kpi:null, pq:'', pg:'', pfalt:false, pvx:{}};
+const S = {tab:'proy', gen:'', q:'', venta:null, colapso:Object.fromEntries((DATA.codigos||[]).map(c=>[c.g,true])), orden:'gen', soloVta:false, form:null, qc:'', gc:'', expCom:null, qvp:'', qvv:'', kpi:null, pq:'', pg:'', pfalt:false, pvx:{}};
 const CODM = Object.fromEntries(DATA.codigos.map(c=>[c.c,c]));
 const WK = ()=>DATA.semanas.map(s=>s.w);
 
