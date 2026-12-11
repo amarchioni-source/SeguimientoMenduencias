@@ -15,5 +15,7 @@
   "5": {"total": 3900, "kosher": 2500},
   "6": {"total": 2300, "kosher": 1500},
   "7": {"total": 3900, "kosher": 2500},
-  "8": {"total": 3900, "kosher": 2500}
+  "8": {"total": 3900, "kosher": 2500},
+  "51": {"total": 3950, "kosher": 2500, "kosher_dia": 500,
+         "dias": {"lun": 800, "mar": 800, "mie": 800, "jue": 800, "vie": 750}}
 }
