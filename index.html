@@ -72,10 +72,16 @@ nav{background:#0A3A52;box-shadow:0 2px 14px rgba(0,0,0,.4)}
   color:#8FB4C7;padding:9px 18px 8px;border-bottom:3px solid transparent;white-space:nowrap}
 .tab:hover{color:#fff}
 .tab.on{color:#fff;border-bottom-color:var(--etiq)}
-.segsw{margin-left:auto;display:flex;align-items:center;gap:4px;padding:6px 0;flex-shrink:0}
-.seg{font-family:"Barlow Condensed",sans-serif;font-size:15px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-decoration:none;color:rgba(255,255,255,.75);border:1px solid rgba(255,255,255,.35);border-radius:4px;padding:4px 10px;white-space:nowrap}
-.seg:hover{color:#fff;border-color:#fff}
-.seg.on{color:#fff;background:rgba(255,255,255,.16);border-color:#fff}
+.segsw{margin-left:auto;display:flex;align-items:center;gap:10px;padding:6px 0;flex-shrink:0}
+.seglbl{font-family:"Barlow Condensed",sans-serif;font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#E9C46A;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.seglbl i{font-style:normal;font-size:16px;display:inline-block;animation:segnudge 1.6s ease-in-out infinite}
+@keyframes segnudge{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}
+@media (prefers-reduced-motion:reduce){.seglbl i{animation:none}}
+.segbox{display:flex;background:rgba(0,0,0,.25);border:1px solid rgba(233,196,106,.55);border-radius:999px;padding:3px;gap:2px}
+.seg{font-family:"Barlow Condensed",sans-serif;font-size:15px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-decoration:none;color:rgba(255,255,255,.8);border-radius:999px;padding:4px 14px;white-space:nowrap;transition:background .15s,color .15s}
+.seg:hover{color:#fff;background:rgba(255,255,255,.12)}
+.seg.on{color:#0B1A24;background:#E9C46A}
+.seg.on::before{content:"● ";font-size:9px;vertical-align:2px}
 
 /* ---------- faena ---------- */
 #faena{background:#0A3A52;color:#fff;border-top:1px solid rgba(255,255,255,.12);display:none}
@@ -588,7 +594,7 @@ function render(){
   const {R, ventas} = calc();
   document.getElementById('tabs').innerHTML = TABS.map(([k,n])=>
     `<button class="tab ${S.tab===k?'on':''}" data-tab="${k}">${n}</button>`).join('')
-    + `<span class="segsw">${SEGS.map(([k,n])=>`<a class="seg ${SEG===k?'on':''}" href="#${k}">${n}</a>`).join('')}</span>`;
+    + `<span class="segsw"><span class="seglbl">Select a section <i>➜</i></span><span class="segbox">${SEGS.map(([k,n])=>`<a class="seg ${SEG===k?'on':''}" href="#${k}" title="Switch to ${n}">${n}</a>`).join('')}</span></span>`;
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;S.venta=null;render();});
 
   const cajas = DATA.codigos.filter(c=>!c.puntual).reduce((a,c)=>a+c.cajas,0);
