@@ -27,6 +27,7 @@ GEN_HGR = ['G GRASA', 'G GRASA F', 'G GRASA R',
            'G H.LUMBAR', 'G H.AGUJA', 'G H.COGOTE', 'G H.ANGOSTO', 'G H.ANCHO', 'G H.BACK RIBS',
            'G SPARE RIBS 7C', 'G HUESO DE PECHO', 'G H.RODILLA', 'G H.PATA']
 # G GRASA = grasa de desposte; G GRASA F = de faena; G GRASA R. Grasa de pecho no tiene generico propio.
+PROD_HGR = Path(__file__).with_name('prod_hgr.json')
 PUNTUAL_HGR = {'G H.PATA'}  # solo se produce cuando entra una venta a pedido
 # pedidos (PED. ORIG) de expo que van a consumo: salen del stock HGR y se muestran aparte al final
 PED_CONSUMO_HGR = {'8272'}
@@ -227,6 +228,12 @@ def config_hgr(prev, saldos, cajas, ships_rows):
             x = dict(c=c, g=g, d=d, dest=de, stock=0.0, cajas=0, ret=0.0, cam={}, peso=0, share=0.0, base='total')
             if g in PUNTUAL_HGR: x['puntual'] = True
             if de.upper() == 'CONSUMO': x['consumo'] = True
+        # produccion semanal fija (prod_hgr.json) y pools por generico
+        ph = json.loads(PROD_HGR.read_text(encoding='utf-8')) if PROD_HGR.exists() else {}
+        x.pop('semKg', None); x.pop('pool', None); x.pop('poolName', None)
+        if x['c'] in ph.get('semKg', {}): x['semKg'] = ph['semKg'][x['c']]
+        if x['g'] in ph.get('pools', {}):
+            x['pool'] = 'hgr-' + x['g']; x['poolName'] = ph['pools'][x['g']]
         out.append(x)
     return {'codigos': out, 'ventas': prev.get('ventas', [])}
 
@@ -326,6 +333,11 @@ def main():
                 semanas.append({'faena': 0, 'sinKosher': 0, 'w': w})
         semanas.sort(key=lambda s: (s['w'] - sc) % 53)
     semanas = aplicar_plan_faena(semanas, corte)
+    # fraccion de la semana en curso que falta (dias habiles lun-vie desde el corte inclusive):
+    # la usa la produccion semanal fija de huesos/grasa/recorte
+    for s in semanas:
+        s.pop('frac', None)
+        if s['w'] == sc: s['frac'] = round(max(0, 5 - corte.weekday()) / 5, 3)
 
     base = leer_stock(a.stock)
     cajas_m = [f for f in base if es_menud(f)]
@@ -374,7 +386,7 @@ def main():
     avisos_h = []
     if sin_stock:
         avisos_h.append('Stock pendiente de cargar: ' + ', '.join(g[2:] for g in sin_stock))
-    if all(not c.get('peso') for c in codigos_h):
+    if all(not c.get('peso') and not c.get('semKg') for c in codigos_h):
         avisos_h.append('Producción semanal pendiente de cargar')
     data_h = dict(corte=corte.isoformat(), semanaCorte=sc, semanas=[dict(s) for s in semanas], codigos=codigos_h,
                   ventas=ventas_h, ships=ships_h, partidas=partidas_h, avisos=avisos_h,
