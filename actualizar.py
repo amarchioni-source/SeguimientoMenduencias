@@ -292,6 +292,20 @@ def aplicar_plan_faena(semanas, corte):
     return semanas
 
 
+def leer_reporte_semanas(path):
+    """Reporte de ventas de ImpexDocs (encabezado en la fila 2): venta -> 'W<n>' segun el Contract End Date."""
+    ws = openpyxl.load_workbook(path, read_only=True, data_only=True).worksheets[0]
+    filas = rows(ws)
+    hdr = [str(c or '').strip() for c in filas[1]]
+    io, ic = hdr.index('Order Number'), hdr.index('Contract End Date')
+    fin = {}
+    for r in filas[2:]:
+        if len(r) > ic and r[io] and isinstance(r[ic], dt.datetime):
+            n = str(r[io]).strip()
+            fin[n] = max(fin.get(n, r[ic]), r[ic])
+    return {n: 'W%d' % f.isocalendar()[1] for n, f in fin.items()}
+
+
 def hoja(wb, nombre):
     """Busca la hoja por nombre exacto o por nombre contenido (ej. '5 - Actualizar TD - Puertos')."""
     if nombre in wb.sheetnames:
@@ -309,6 +323,8 @@ def main():
                     help='archivo de stock extra para huesos, grasa y recorte (se puede repetir)')
     ap.add_argument('--corte', help='fecha de corte AAAA-MM-DD (por defecto, la del nombre del archivo de stock)')
     ap.add_argument('--semanas', help='JSON con semana por venta para ventas nuevas, ej {"10380":"W50"}')
+    ap.add_argument('--reporte', help='"Reporte de ventas" de ImpexDocs: semana de carga = semana del Contract End Date '
+                                     'para las ventas que no tienen semana')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--out-json')
     a = ap.parse_args()
@@ -367,8 +383,12 @@ def main():
     # ---- menudencias
     codigos, partidas, sin_config = armar_stock(prev, cajas_m, corte)
     ventas, ships, faltan, vistos = armar_ventas(prev, saldos, puertos, ships_rows)
-    if a.semanas:
-        sem = json.loads(a.semanas)
+    sem_rep = leer_reporte_semanas(a.reporte) if a.reporte else {}
+    for v in ventas:
+        if not v['week'] and v['nro'] in sem_rep: v['week'] = sem_rep[v['nro']]; v['wsrc'] = 'reporte'
+    faltan = [n for n in faltan if n not in sem_rep]
+    sem = json.loads(a.semanas) if a.semanas else {}
+    if sem:
         for v in ventas:
             if v['nro'] in sem: v['week'] = sem[v['nro']]
         faltan = [n for n in faltan if n not in sem]
@@ -381,6 +401,10 @@ def main():
     codigos_h, partidas_h, _ = armar_stock(conf_h, cajas_h, corte)
     ventas_h, ships_h, sin_sem_h, vistos_h = armar_ventas(conf_h, saldos, puertos, ships_rows, piso=piso,
                                                           otras_ventas=ventas, pedir_semana=False)
+    for v in ventas_h:
+        if v['nro'] in sem: v['week'] = sem[v['nro']]
+        elif not v['week'] and v['nro'] in sem_rep: v['week'] = sem_rep[v['nro']]; v['wsrc'] = 'reporte'
+    sin_sem_h = [v['nro'] for v in ventas_h if not v['week']]
     con_stock = {str(f['GENERICO']).strip() for f in cajas_h}
     sin_stock = [g for g in GEN_HGR if g not in con_stock and g not in PUNTUAL_HGR]
     avisos_h = []
