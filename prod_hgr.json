@@ -1,18 +1,23 @@
 {
-  "_nota": "Produccion semanal fija en kg (no depende de la faena). La semana en curso se prorratea por dias habiles restantes. Los pools comparten la produccion entre todos los codigos del generico.",
+  "_nota": "Produccion semanal fija en kg (no depende de la faena). La semana en curso se prorratea por dias habiles restantes. Los pools comparten la produccion entre todos los codigos del generico. \"ocultar\": genericos que no se muestran en la seccion.",
   "semKg": {
     "FD622205": 18000,
     "FD649946": 3600,
     "FD649947": 13200,
-    "FD649948": 12000,
+    "FD649948": 10000,
     "FD649949": 6000,
     "FD649958": 9000,
     "FD649970": 25000,
     "FD256512": 18000,
-    "FD256510": 25000
+    "FD256510": 25000,
+    "FD169708": 2000
   },
   "pools": {
     "G GRASA": "Grasa de desposte",
-    "G GRASA F": "Grasa de faena"
-  }
+    "G GRASA F": "Grasa de faena",
+    "G H.BACK RIBS": "Back ribs"
+  },
+  "ocultar": [
+    "G GRASA R"
+  ]
 }

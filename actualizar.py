@@ -38,6 +38,17 @@ def ped_orig(f):
     return str(int(v)) if isinstance(v, float) else str(v or '').strip()
 
 
+_OCULTOS = None
+
+
+def hgr_visible(gen):
+    """generico HGR que se muestra (prod_hgr.json "ocultar" saca, por ej., la grasa R)"""
+    global _OCULTOS
+    if _OCULTOS is None:
+        _OCULTOS = set(json.loads(PROD_HGR.read_text(encoding='utf-8')).get('ocultar', [])) if PROD_HGR.exists() else set()
+    return es_hgr(gen) and str(gen or '').strip() not in _OCULTOS
+
+
 def es_hgr(gen):
     return str(gen or '').strip() in GEN_HGR
 
@@ -209,7 +220,7 @@ def config_hgr(prev, saldos, cajas, ships_rows):
         c = f['CODIGO']; gen[c] = str(f['GENERICO']).strip()
         desc.setdefault(c, f.get('DESCRIPCION')); dest.setdefault(c, f.get('Dest Mercad.'))
     for s in saldos:
-        if es_hgr(s['gen']):
+        if hgr_visible(s['gen']):
             gen.setdefault(s['code'], s['gen']); dest.setdefault(s['code'], s['dest'])
     for r in ships_rows:
         if r['c'] in gen and r.get('desc'): desc.setdefault(r['c'], r['desc'])
@@ -220,6 +231,8 @@ def config_hgr(prev, saldos, cajas, ships_rows):
 
     out = []
     for c in sorted(set(previos) | set(gen), key=orden):
+        if not hgr_visible(previos.get(c, {}).get('g') or gen.get(c)):
+            continue
         if c in previos:
             x = dict(previos[c])
             if c in cajas_desc(cajas): x['d'] = cajas_desc(cajas)[c]
@@ -359,7 +372,7 @@ def main():
     cajas_m = [f for f in base if es_menud(f)]
     cajas_h, vistas = [], set()
     for f in base + [x for extra in a.stock_hgr for x in leer_stock(extra)]:
-        if es_hgr(f.get('GENERICO')):
+        if hgr_visible(f.get('GENERICO')):
             k = (f.get('Codbar'), f.get('CODIGO'))
             if f.get('Codbar') and k in vistas:  # la misma caja en dos archivos
                 continue
@@ -406,7 +419,7 @@ def main():
         elif not v['week'] and v['nro'] in sem_rep: v['week'] = sem_rep[v['nro']]; v['wsrc'] = 'reporte'
     sin_sem_h = [v['nro'] for v in ventas_h if not v['week']]
     con_stock = {str(f['GENERICO']).strip() for f in cajas_h}
-    sin_stock = [g for g in GEN_HGR if g not in con_stock and g not in PUNTUAL_HGR]
+    sin_stock = [g for g in GEN_HGR if g not in con_stock and g not in PUNTUAL_HGR and hgr_visible(g)]
     avisos_h = []
     if sin_stock:
         avisos_h.append('Stock pendiente de cargar: ' + ', '.join(g[2:] for g in sin_stock))
