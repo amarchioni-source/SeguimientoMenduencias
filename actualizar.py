@@ -305,18 +305,43 @@ def aplicar_plan_faena(semanas, corte):
     return semanas
 
 
+REP_INFO = {}  # venta -> cliente / pais / puerto segun el reporte de ventas
+
+
 def leer_reporte_semanas(path):
-    """Reporte de ventas de ImpexDocs (encabezado en la fila 2): venta -> 'W<n>' segun el Contract End Date."""
-    ws = openpyxl.load_workbook(path, read_only=True, data_only=True).worksheets[0]
-    filas = rows(ws)
-    hdr = [str(c or '').strip() for c in filas[1]]
-    io, ic = hdr.index('Order Number'), hdr.index('Contract End Date')
+    """Reporte de ventas de ImpexDocs (archivo aparte, o la solapa "Semana de carga ventas" del archivo de ventas):
+    venta -> 'W<n>' segun el Contract End Date. Busca en cualquier hoja el encabezado en las primeras filas."""
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     fin = {}
-    for r in filas[2:]:
-        if len(r) > ic and r[io] and isinstance(r[ic], dt.datetime):
-            n = str(r[io]).strip()
-            fin[n] = max(fin.get(n, r[ic]), r[ic])
+    for ws in wb.worksheets:
+        filas = rows(ws)
+        h = next((i for i, r in enumerate(filas[:6])
+                  if r and 'Contract End Date' in [str(c or '').strip() for c in r]), None)
+        if h is None:
+            continue
+        hdr = [str(c or '').strip() for c in filas[h]]
+        io, ic = hdr.index('Order Number'), hdr.index('Contract End Date')
+        icn = hdr.index('Consignee') if 'Consignee' in hdr else None
+        ipa = hdr.index('Destination Country') if 'Destination Country' in hdr else None
+        ipu = hdr.index('Discharge Port') if 'Discharge Port' in hdr else None
+        for r in filas[h + 1:]:
+            if r and len(r) > io and r[io] and icn is not None and len(r) > icn and r[icn]:
+                REP_INFO.setdefault(str(r[io]).strip(), dict(
+                    cliente=r[icn], pais=r[ipa] if ipa is not None and len(r) > ipa else None,
+                    puerto=r[ipu] if ipu is not None and len(r) > ipu else None))
+            if len(r) > ic and r[io] and isinstance(r[ic], dt.datetime):
+                n = str(r[io]).strip()
+                fin[n] = max(fin.get(n, r[ic]), r[ic])
     return {n: 'W%d' % f.isocalendar()[1] for n, f in fin.items()}
+
+
+def completar_cliente(v):
+    """ventas nuevas que todavia no estan en la hoja Puertos: cliente, pais y puerto del reporte de ventas"""
+    info = REP_INFO.get(v['nro'])
+    if not info: return
+    if v.get('cliente') in (None, 'A CONFIRMAR'): v['cliente'] = info['cliente']
+    if not v.get('pais') and info.get('pais'): v['pais'] = info['pais']
+    if not v.get('puerto') and info.get('puerto'): v['puerto'] = info['puerto']
 
 
 def hoja(wb, nombre):
@@ -397,8 +422,10 @@ def main():
     codigos, partidas, sin_config = armar_stock(prev, cajas_m, corte)
     ventas, ships, faltan, vistos = armar_ventas(prev, saldos, puertos, ships_rows)
     sem_rep = leer_reporte_semanas(a.reporte) if a.reporte else {}
+    sem_rep.update(leer_reporte_semanas(a.ventas))  # solapa "Semana de carga ventas" del archivo de ventas
     for v in ventas:
         if not v['week'] and v['nro'] in sem_rep: v['week'] = sem_rep[v['nro']]; v['wsrc'] = 'reporte'
+        completar_cliente(v)
     faltan = [n for n in faltan if n not in sem_rep]
     sem = json.loads(a.semanas) if a.semanas else {}
     if sem:
@@ -417,6 +444,7 @@ def main():
     for v in ventas_h:
         if v['nro'] in sem: v['week'] = sem[v['nro']]
         elif not v['week'] and v['nro'] in sem_rep: v['week'] = sem_rep[v['nro']]; v['wsrc'] = 'reporte'
+    for v in ventas_h: completar_cliente(v)
     sin_sem_h = [v['nro'] for v in ventas_h if not v['week']]
     con_stock = {str(f['GENERICO']).strip() for f in cajas_h}
     sin_stock = [g for g in GEN_HGR if g not in con_stock and g not in PUNTUAL_HGR and hgr_visible(g)]
