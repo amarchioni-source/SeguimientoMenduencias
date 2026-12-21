@@ -391,7 +391,14 @@ def main():
     # la usa la produccion semanal fija de huesos/grasa/recorte
     for s in semanas:
         s.pop('frac', None)
-        if s['w'] == sc: s['frac'] = round(max(0, 5 - corte.weekday()) / 5, 3)
+        if s['w'] == sc:
+            dias_plan = (json.loads(PLAN.read_text(encoding='utf-8')).get(str(sc), {}).get('dias')
+                         if PLAN.exists() else None)
+            if dias_plan:  # dias con faena que quedan (feriados en 0 no producen)
+                quedan = [d for d in DIAS[:5] if DIAS.index(d) >= corte.weekday() and dias_plan.get(d, 0) > 0]
+                s['frac'] = round(len(quedan) / 5, 3)
+            else:
+                s['frac'] = round(max(0, 5 - corte.weekday()) / 5, 3)
 
     base = leer_stock(a.stock)
     cajas_m = [f for f in base if es_menud(f)]
