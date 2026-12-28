@@ -25,5 +25,8 @@
          "kosher_dias": {"lun": 500, "mar": 500, "mie": 400, "jue": 0, "vie": 0}},
   "53": {"total": 2100, "kosher": 1500,
          "dias": {"lun": 800, "mar": 800, "mie": 500, "jue": 0, "vie": 0},
-         "kosher_dias": {"lun": 500, "mar": 500, "mie": 500, "jue": 0, "vie": 0}}
+         "kosher_dias": {"lun": 500, "mar": 500, "mie": 500, "jue": 0, "vie": 0}},
+  "9": {"total": 3900, "kosher": 2500},
+  "10": {"total": 3900, "kosher": 2500},
+  "11": {"total": 3900, "kosher": 2500}
 }
