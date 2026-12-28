@@ -324,10 +324,13 @@ def leer_reporte_semanas(path):
         icn = hdr.index('Consignee') if 'Consignee' in hdr else None
         ipa = hdr.index('Destination Country') if 'Destination Country' in hdr else None
         ipu = hdr.index('Discharge Port') if 'Discharge Port' in hdr else None
+        ibu = hdr.index('Buyer Name') if 'Buyer Name' in hdr else None
         for r in filas[h + 1:]:
-            if r and len(r) > io and r[io] and icn is not None and len(r) > icn and r[icn]:
+            # cliente = consignee; si viene vacio, el comprador (Buyer Name)
+            cli = next((r[i] for i in (icn, ibu) if i is not None and r and len(r) > i and r[i]), None)
+            if r and len(r) > io and r[io] and cli:
                 REP_INFO.setdefault(str(r[io]).strip(), dict(
-                    cliente=r[icn], pais=r[ipa] if ipa is not None and len(r) > ipa else None,
+                    cliente=cli, pais=r[ipa] if ipa is not None and len(r) > ipa else None,
                     puerto=r[ipu] if ipu is not None and len(r) > ipu else None))
             if len(r) > ic and r[io] and isinstance(r[ic], dt.datetime):
                 n = str(r[io]).strip()
