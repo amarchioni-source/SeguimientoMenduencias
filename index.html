@@ -499,6 +499,10 @@ function wNum(week){
   return n;
 }
 
+/* semana de la proyeccion con la misma numeracion que wNum (W1 despues de W53 = 54), y su texto */
+const sNum = s => wNum('W'+s.w);
+const wTxt = n => 'W'+(n>53 ? n-53 : n);
+
 function calc(){
   const wk = DATA.semanas.length;
   const ventas = DATA.ventas.map((v,idx)=>({...v, idx, wnum: wNum(v.week)}));
@@ -561,7 +565,7 @@ function estadoItem(a){
   if(a.falta>0.01) return {t:'bad', txt:'No alcanza'};
   if(a.stock>=a.pedido-0.01) return {t:'ok', txt:'En stock'};
   const w = DATA.semanas[a.semanaFin-1];
-  if(a.venta.wnum!=null && w && w.w > a.venta.wnum) return {t:'bad', txt:'Tarde'};
+  if(a.venta.wnum!=null && w && sNum(w) > a.venta.wnum) return {t:'bad', txt:'Tarde'};
   return {t:'war', txt:'W'+(w?w.w:'?')};
 }
 
@@ -576,7 +580,7 @@ function estadoVenta(v, R){
   if(est.some(e=>e.t==='bad')) t='bad'; else if(est.some(e=>e.t==='war')) t='war';
   const atrasada = v.wnum!=null && v.wnum < DATA.semanaCorte;
   return {items, tot, stk, prd, flt, t, atrasada,
-    finW: Math.max(...items.map(x=>x.semanaFin==null?99:(DATA.semanas[x.semanaFin-1]?.w||99)))};
+    finW: Math.max(...items.map(x=>x.semanaFin==null?99:(DATA.semanas[x.semanaFin-1]?sNum(DATA.semanas[x.semanaFin-1]):99)))};
 }
 
 /* ============ RENDER ============ */
@@ -1256,7 +1260,7 @@ function bandaFiltro(R, ventas, v){
         ${v.comp?`<span title="Lo que se cargó de más en un código se descuenta del otro código del mismo grupo">⇄ compensado entre códigos: ${v.comp.map(x=>`${fmt(x.kg)} kg de ${x.c} por exceso cargado en ${x.por}`).join(' · ')}</span>`:''}
         </div>
       <div class="fest"><span class="tag ${e.t==='ok'?'t-ok':e.t==='war'?'t-war':'t-bad'}">${
-        e.t==='ok'?'Completa':e.flt>1?'No alcanza':(e.finW>=99?'Sin fecha':'Cierra W'+e.finW)}</span></div>
+        e.t==='ok'?'Completa':e.flt>1?'No alcanza':(e.finW>=99?'Sin fecha':'Cierra '+wTxt(e.finW))}</span></div>
     </div>
     <div class="fbody">
       <div class="bar big"><i class="b-stk" style="width:${pct(e.stk)}"></i><i class="b-prd" style="width:${pct(e.prd)}"></i><i class="b-flt" style="width:${pct(e.flt)}"></i></div>
@@ -1351,7 +1355,7 @@ function coberturaW(r){
   if(pend>=0) return {txt:'<span class="tag t-ok">En stock</span>', w:0};
   let saldo=pend;
   for(let i=0;i<prod.length;i++){ saldo+=prod[i];
-    if(saldo>=0) return {txt:`<span class="tag t-war">W${DATA.semanas[i].w}</span>`, w:DATA.semanas[i].w}; }
+    if(saldo>=0) return {txt:`<span class="tag t-war">W${DATA.semanas[i].w}</span>`, w:sNum(DATA.semanas[i])}; }
   return {txt:'<span class="tag t-bad">No llega</span>', w:99};
 }
 
@@ -1403,7 +1407,7 @@ function viewAlertas(R, ventas){
     if(e.flt>1) A.push(['bad','RIESGO DE FALTANTE',`Venta ${v.nro} · ${v.cliente||'sin cliente'}`,
       `Faltan ${fmt(e.flt)} kg que no cubre ni el stock ni la producción de ${DATA.semanas.length} semanas.`]);
     else if(v.wnum!=null && e.finW>v.wnum && e.prd>0) A.push(['bad','LLEGA TARDE',`Venta ${v.nro} · ${v.cliente||'sin cliente'}`,
-      `Se completa recién en W${e.finW} y la carga es ${v.week}.`]);
+      `Se completa recién en ${wTxt(e.finW)} y la carga es ${v.week}.`]);
     if(v.wnum!=null && v.wnum<DATA.semanaCorte) A.push(['bad','CARGA VENCIDA',`Venta ${v.nro} · ${v.cliente||'sin cliente'}`,
       `La fecha de carga era ${v.week} y ya estamos en W${DATA.semanaCorte}.`]);
   });
