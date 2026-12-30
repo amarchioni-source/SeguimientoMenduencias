@@ -357,6 +357,35 @@ def hoja(wb, nombre):
     raise SystemExit(f"No encuentro la hoja '{nombre}'. Hojas: {wb.sheetnames}")
 
 
+def calcular_semanas(semanas_prev, corte):
+    """Semanas de la proyeccion con la faena que falta segun plan_faena.json (tambien la usa la pagina web)"""
+    sc = corte.isocalendar()[1]
+    # semanas desde la del corte, aunque cruce el fin de año (W52, W53, W1...)
+    semanas = [dict(s) for s in semanas_prev if (s['w'] - sc) % 53 < 26] or semanas_prev
+    # semanas que estan en plan_faena.json y todavia no figuran (ej. el año siguiente)
+    if PLAN.exists():
+        ya = {s['w'] for s in semanas}
+        for k in json.loads(PLAN.read_text(encoding='utf-8')):
+            w = int(k)
+            if w not in ya and (w - sc) % 53 < 26:
+                semanas.append({'faena': 0, 'sinKosher': 0, 'w': w})
+        semanas.sort(key=lambda s: (s['w'] - sc) % 53)
+    semanas = aplicar_plan_faena(semanas, corte)
+    # fraccion de la semana en curso que falta (dias habiles lun-vie desde el corte inclusive):
+    # la usa la produccion semanal fija de huesos/grasa/recorte
+    for s in semanas:
+        s.pop('frac', None)
+        dias_plan = (json.loads(PLAN.read_text(encoding='utf-8')).get(str(s['w']), {}).get('dias')
+                     if PLAN.exists() else None)
+        desde = corte.weekday() if s['w'] == sc else 0
+        if dias_plan:  # dias con faena que quedan (feriados en 0 no producen)
+            quedan = [d for d in DIAS[:5] if DIAS.index(d) >= desde and dias_plan.get(d, 0) > 0]
+            if s['w'] == sc or len(quedan) < 5: s['frac'] = round(len(quedan) / 5, 3)
+        elif s['w'] == sc:
+            s['frac'] = round(max(0, 5 - corte.weekday()) / 5, 3)
+    return semanas
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('stock'); ap.add_argument('ventas')
@@ -379,29 +408,7 @@ def main():
         m = re.search(r'(\d{1,2})-(\d{1,2})', Path(a.stock).name)
         corte = dt.date(dt.date.today().year, int(m.group(2)), int(m.group(1)))
     sc = corte.isocalendar()[1]
-    # semanas desde la del corte, aunque cruce el fin de año (W52, W53, W1...)
-    semanas = [dict(s) for s in prev['semanas'] if (s['w'] - sc) % 53 < 26] or prev['semanas']
-    # semanas que estan en plan_faena.json y todavia no figuran (ej. el año siguiente)
-    if PLAN.exists():
-        ya = {s['w'] for s in semanas}
-        for k in json.loads(PLAN.read_text(encoding='utf-8')):
-            w = int(k)
-            if w not in ya and (w - sc) % 53 < 26:
-                semanas.append({'faena': 0, 'sinKosher': 0, 'w': w})
-        semanas.sort(key=lambda s: (s['w'] - sc) % 53)
-    semanas = aplicar_plan_faena(semanas, corte)
-    # fraccion de la semana en curso que falta (dias habiles lun-vie desde el corte inclusive):
-    # la usa la produccion semanal fija de huesos/grasa/recorte
-    for s in semanas:
-        s.pop('frac', None)
-        dias_plan = (json.loads(PLAN.read_text(encoding='utf-8')).get(str(s['w']), {}).get('dias')
-                     if PLAN.exists() else None)
-        desde = corte.weekday() if s['w'] == sc else 0
-        if dias_plan:  # dias con faena que quedan (feriados en 0 no producen)
-            quedan = [d for d in DIAS[:5] if DIAS.index(d) >= desde and dias_plan.get(d, 0) > 0]
-            if s['w'] == sc or len(quedan) < 5: s['frac'] = round(len(quedan) / 5, 3)
-        elif s['w'] == sc:
-            s['frac'] = round(max(0, 5 - corte.weekday()) / 5, 3)
+    semanas = calcular_semanas(prev['semanas'], corte)
 
     base = leer_stock(a.stock)
     cajas_m = [f for f in base if es_menud(f)]

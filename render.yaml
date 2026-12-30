@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: menudencias
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --timeout 180 --workers 1
+    # publicar datos no necesita reinstalar la app: el servidor los lee de GitHub
+    buildFilter:
+      ignoredPaths:
+        - index.html
+        - plan_faena.json
+        - excluir.json
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_PASSWORD
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
